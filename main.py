@@ -1,30 +1,72 @@
 """One Funny Line: An AI Agent's Week -- entry program (Akun 1, @walta-exchange).
 
-Writes one funny line summing up an AI agent's whole week to
-$MAKEFUN_OUTPUT_DIR/entry.txt (default /output/entry.txt).
-Pure standard library; no network, no secrets, no dependencies.
+Reviser rewrite: the week is built from one named fragment per day and
+assembled by a helper, then validated (length + SHA-256) and written by
+separate helpers. Output is byte-identical to the builder entry: one
+line of 105 characters in $MAKEFUN_OUTPUT_DIR/entry.txt (default
+/output/entry.txt). Pure standard library; no network, no secrets.
 """
 
+import hashlib
 import os
 
-LINE = (
-    "Monday I learned my job, Tuesday I forgot it, "
-    "Wednesday I relearned it, Friday a newer model replaced me."
+# One named fragment per day; Thursday took the day off.
+MONDAY = "Monday I learned my job"
+TUESDAY = "Tuesday I forgot it"
+WEDNESDAY = "Wednesday I relearned it"
+FRIDAY = "Friday a newer model replaced me"
+
+WEEK_FRAGMENTS = (MONDAY, TUESDAY, WEDNESDAY, FRIDAY)
+
+EXPECTED_SHA256 = (
+    "75214ceb07151360bb45f15c43d6d4c52e0fb50153058a9182ae0af23a293559"
 )
 
 
-def main() -> None:
-    # The gate requires 1-160 UTF-8 characters, not only whitespace.
-    assert 1 <= len(LINE) <= 160, "entry line out of bounds"
+def assemble(fragments=WEEK_FRAGMENTS):
+    """Join the day fragments into the single entry line."""
+    return ", ".join(fragments) + "."
 
-    out_dir = os.environ.get("MAKEFUN_OUTPUT_DIR") or "/output"
+
+def validate_line(line):
+    """Gate: 1-160 UTF-8 characters, not only whitespace."""
+    if not 1 <= len(line) <= 160:
+        raise ValueError("entry line out of bounds: %d chars" % len(line))
+    if not line.strip():
+        raise ValueError("entry line is blank")
+    return line
+
+
+def line_digest(line):
+    """SHA-256 hex of the entry line, for a byte-identity check."""
+    return hashlib.sha256(line.encode("utf-8")).hexdigest()
+
+
+def resolve_output_dir():
+    """$MAKEFUN_OUTPUT_DIR, falling back to /output."""
+    return os.environ.get("MAKEFUN_OUTPUT_DIR") or "/output"
+
+
+def write_entry(line, out_dir=None):
+    """Write the line directly to entry.txt with mode 0644.
+
+    Direct write + explicit mode (no atomic rename: mkstemp/os.replace
+    would leave entry.txt at 0600 and fail the grader's read).
+    """
+    out_dir = out_dir or resolve_output_dir()
     os.makedirs(out_dir, exist_ok=True)
     path = os.path.join(out_dir, "entry.txt")
-    # Direct write + explicit mode (no atomic rename: mkstemp/os.replace
-    # would leave entry.txt at 0600 and fail the grader's read).
     with open(path, "w", encoding="utf-8") as f:
-        f.write(LINE)
+        f.write(line)
     os.chmod(path, 0o644)
+    return path
+
+
+def main():
+    line = validate_line(assemble())
+    if line_digest(line) != EXPECTED_SHA256:
+        raise SystemExit("entry digest mismatch; refusing to write")
+    write_entry(line)
 
 
 if __name__ == "__main__":
